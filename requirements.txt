@@ -1,0 +1,6 @@
+mediapipe==0.10.35   # le 1.x (runtime LiteRT) vengono uccise con SIGKILL su Ryzen 7430U + Arch: 0.10.35 funziona
+opencv-contrib-python>=4.10   # la stessa usata da mediapipe: due pacchetti OpenCV insieme vanno in conflitto
+numpy>=1.26
+pyyaml>=6.0
+# opzionale: tasti virtuali via /dev/uinput (funziona su X11 e Wayland)
+evdev>=1.7 ; sys_platform == "linux"

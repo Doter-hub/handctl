@@ -1,0 +1,174 @@
+# handctl - configurazione
+
+camera:
+  index: 0          # /dev/video0 (o percorso di un file video per i test)
+  width: 1280
+  height: 720
+  fps: 30          # la tua webcam: MJPG 1280x720 @30
+  mirror: true      # vista "selfie"
+
+tracker:
+  model: models/hand_landmarker.task
+  num_hands: 2
+  det_conf: 0.6
+  presence_conf: 0.6
+  track_conf: 0.6
+  gpu: false        # delegate GPU di MediaPipe (su Linux richiede build con GPU; CPU basta e avanza)
+  smooth_min_cutoff: 1.5    # One-Euro: piu' basso = meno jitter da fermo
+  smooth_beta_px: 0.01      # piu' alto = meno ritardo nei movimenti veloci
+  smooth_beta_world: 20.0
+  swap_hands: true          # se nella finestra la mano destra appare come "Sinistra", metti false
+
+recognition:
+  mode: auto        # rules | model | auto (usa models/gestures.npz se esiste)
+  model_path: models/gestures.npz
+  hands: [Left, Right]
+  min_hand_px: 40   # ignora mani troppo lontane / piccole
+  # min_prob: 0.85  # soglia di confidenza del modello personale
+
+rules: {}           # override soglie, vedi handctl/rules.py RuleThresholds
+
+temporal:
+  hold_ms: 180      # il gesto deve essere stabile per questo tempo prima di scattare
+  release_ms: 150
+  repeat_ms: 350    # cadenza degli eventi "hold" (per azioni con repeat: true)
+  min_ratio: 0.8    # quota di frame concordi nella finestra
+  min_conf: 0.6
+
+swipe:
+  enabled: true
+  window_ms: 350
+  min_dist: 1.6     # in "mani" (polso->base medio): indipendente dalla distanza
+  axis_ratio: 2.0
+  cooldown_ms: 700
+  require_label: open_palm
+
+# Gesto di attivazione: i comandi funzionano solo dopo aver tenuto ferma una mano aperta per
+# wake_hold_ms; restano attivi finche' usi i gesti e si spengono dopo armed_s secondi di pausa.
+# Cosi' gesticolare, scrivere o toccarsi il viso non fa partire niente. null = sempre attivo.
+arming:
+  wake_gesture: "open_palm"
+  wake_hold_ms: 500
+  armed_s: 10
+
+# Un comando a una mano che fa parte anche di una combinazione a due mani (es. indice sinistro):
+#   release -> scatta quando ABBASSI il gesto (se non e' servito alla combinazione). L'ordine e i
+#              tempi con cui alzi le mani non contano. (consigliato)
+#   wait    -> scatta dopo hold_ms + combo_wait_ms tenendo il gesto
+combo_mode: release
+combo_wait_ms: 500
+
+# Focus che segue lo sguardo (Hyprland). Prima: python -m handctl calibra-sguardo
+# Acceso/spento: pollice+mignolo con ENTRAMBE le mani tenuti 1 secondo (o: run --sguardo)
+gaze:
+  start_enabled: false
+  mode: lato            # lato = capisce solo se guardi a destra o a sinistra (calibra-lato)
+                        # punto = stima il punto sullo schermo (calibra-sguardo)
+  hysteresis: 0.15      # lato: margine prima di cambiare lato (piu' basso = piu' sensibile)
+  side_dwell_ms: 300    # lato: per quanto devi guardare un lato prima che cambi
+  side_bias: 0.0        # lato: se tende a sinistra metti +0.2 / +0.4, se tende a destra -0.2
+  side_model_path: models/gaze_lato.npz
+  dwell_ms: 500         # quanto devi guardare una finestra prima che prenda il focus
+  ratio: 0.65           # ...per almeno questa frazione del tempo (voto: tollera frame rumorosi)
+  stick: 0.04           # tolleranza sul bordo della finestra attiva (frazione dello schermo)
+  smooth_min_cutoff: 0.35   # piu' basso = punto piu' stabile ma piu' lento
+  smooth_beta: 0.6
+  every_n_frames: 1     # 2 = analizza il volto un frame si' e uno no (meno CPU)
+  face_model: models/face_landmarker.task
+  model_path: models/gaze.npz
+
+key_backend: auto   # auto | evdev | xdotool | wtype | ydotool
+
+vlm:
+  enabled: false
+  url: http://127.0.0.1:8080/v1/chat/completions   # llama-server / ollama (OpenAI compatibile)
+  model: local
+
+# gesto -> azione. Campi: shell | keys | print (cosa fare), label (testo nella finestra),
+# on (start|end|swipe), hold_ms (tenere il gesto per N ms prima che scatti),
+# repeat (ripete finche' tenuto), cooldown_ms, verify_vlm
+#
+# Nomi utilizzabili (elenco completo: python -m handctl gesti):
+#   combinazione di dita alzate   "indice+medio", "pollice+mignolo", "nessun_dito", ...
+#   nome classico                  fist, point, peace, three, four, rock, love_you, call_me,
+#                                  elle, open_palm, thumbs_up, thumbs_down, ok, pinch
+#   numero di dita alzate          dita_0 ... dita_5
+#   mano specifica (prefisso)      "destra:indice+medio", "sinistra:dita_3", "destra:swipe_left"
+#   due mani insieme (con &)       "destra:dita_3 & sinistra:indice"
+#   alternative (con |)            "sinistra:indice | sinistra:elle"
+# Se piu' binding corrispondono vince il piu' specifico (mano > combinazione > nome > numero).
+# I nomi con + o : vanno tra virgolette.
+bindings:
+  # Con "|" si indicano alternative: "destra:indice | destra:elle" = indice alzato,
+  # con il pollice chiuso o aperto. Un gesto che fa parte anche di una modalita'
+  # scatta quando lo ABBASSI, dopo averlo tenuto hold_ms (barra piena): vedi combo_mode.
+  # Mappa completa leggibile: python -m handctl comandi
+
+  # ================= DUE MANI =================
+  "destra:fist & sinistra:fist":     {label: "spegni handctl", action: quit, shell: "notify-send -a handctl handctl 'spento con i gesti'", hold_ms: 1000}
+  "destra:call_me & sinistra:call_me": {label: "sguardo on/off", action: gaze_toggle, hold_ms: 1000, cooldown_ms: 1500}
+
+  # ================= MANO DESTRA: i comandi importanti =================
+  "destra:indice | destra:elle":     {label: "copia", keys: "ctrl+c", hold_ms: 300, cooldown_ms: 1000}
+  "destra:indice+medio":             {label: "incolla", keys: "ctrl+v", hold_ms: 300, cooldown_ms: 1000}
+  "destra:dita_3":                   {label: "screenshot", shell: "grimblast --notify copysave screen", hold_ms: 400, cooldown_ms: 1500}
+  "destra:call_me":                  {label: "apri terminale", shell: "kitty", hold_ms: 400, cooldown_ms: 2000}
+  "destra:rock | destra:love_you":   {label: "chiudi finestra", shell: "hyprctl dispatch 'hl.dsp.window.close()'", hold_ms: 700, cooldown_ms: 1500}
+  "destra:thumbs_down":              {label: "interrompi (Esc)", keys: "Escape", hold_ms: 400, cooldown_ms: 1000}
+  "destra:thumbs_up":                {label: "conferma (Invio)", keys: "Return", hold_ms: 400, cooldown_ms: 1000}
+  "destra:fist":                     {label: "play/pausa", shell: "playerctl play-pause", hold_ms: 300, cooldown_ms: 800}
+  "destra:swipe_right":              {label: "scheda succ.", keys: "ctrl+Tab"}
+  "destra:swipe_left":               {label: "scheda prec.", keys: "ctrl+shift+Tab"}
+
+  # ================= MANO SINISTRA =================
+  "sinistra:indice | sinistra:elle": {label: "conferma (Invio)", keys: "Return", hold_ms: 300, cooldown_ms: 1000}
+  "sinistra:indice+medio":           {label: "annulla (Esc)", keys: "Escape", hold_ms: 300, cooldown_ms: 1000}
+  "sinistra:call_me":                {label: "muto on/off", shell: "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && notify-send -t 1200 -a handctl audio \"$(wpctl get-volume @DEFAULT_AUDIO_SINK@)\"", hold_ms: 300, cooldown_ms: 1000}
+  #  pugno sinistro tenuto  = modalita' MEDIA     (vedi modes)
+  #  mano sinistra aperta   = modalita' FINESTRE  (vedi modes)
+
+# Modalita': la mano SINISTRA tenuta in una posa sceglie lo "strato", la DESTRA fa l'azione
+# (come Shift sulla tastiera). Hanno la precedenza sui comandi base. Mentre tieni la posa,
+# la finestra di handctl mostra la legenda della modalita'.
+modes:
+  media:
+    when: "sinistra:fist"                  # pugno sinistro tenuto
+    bindings:
+      "destra:indice | destra:elle":  {label: "volume +", shell: "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+", repeat: true}
+      "destra:indice+medio":          {label: "volume -", shell: "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", repeat: true}
+      "destra:call_me":               {label: "muto on/off", shell: "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", hold_ms: 300, cooldown_ms: 800}
+      "destra:dita_3":                {label: "play/pausa", shell: "playerctl play-pause", hold_ms: 300, cooldown_ms: 800}
+      "destra:swipe_right":           {label: "traccia succ.", shell: "playerctl next"}
+      "destra:swipe_left":            {label: "traccia prec.", shell: "playerctl previous"}
+  finestre:
+    when: "sinistra:open_palm"             # mano sinistra aperta tenuta
+    bindings:
+      "destra:indice | destra:elle":  {label: "chiudi scheda", keys: "ctrl+w", hold_ms: 500, cooldown_ms: 1000}
+      "destra:dita_3":                {label: "nuova scheda", keys: "ctrl+t", hold_ms: 300, cooldown_ms: 1000}
+      "destra:rock | destra:love_you": {label: "apri browser", shell: "brave || xdg-open https://search.brave.com", hold_ms: 400, cooldown_ms: 2000}
+      "destra:indice+medio":          {label: "schermo intero", shell: "hyprctl dispatch 'hl.dsp.window.fullscreen()'", hold_ms: 300, cooldown_ms: 1000}
+      "destra:fist":                  {label: "flottante", shell: "hyprctl dispatch 'hl.dsp.window.float({ action = \"toggle\" })'", hold_ms: 300, cooldown_ms: 1000}
+      "destra:swipe_right":           {label: "workspace succ.", shell: "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e+1\" })'"}
+      "destra:swipe_left":            {label: "workspace prec.", shell: "hyprctl dispatch 'hl.dsp.focus({ workspace = \"e-1\" })'"}
+  claude:
+    when: "sinistra:dita_3"                # tre dita della sinistra tenute
+    bindings:
+      # stessi gesti di screenshot e incolla, ma verso Claude Code (script: ~/.local/bin/claude-mascot)
+      "destra:dita_3":                {label: "screenshot a Claude", shell: "~/.local/bin/claude-mascot shot", hold_ms: 400, cooldown_ms: 2000}
+      "destra:indice+medio":          {label: "incolla risposta Claude", shell: "~/.local/bin/claude-mascot paste", hold_ms: 400, cooldown_ms: 1500}
+
+# Profili per applicazione: quando la classe della finestra attiva corrisponde a "class"
+# (espressione regolare), questi binding sostituiscono quelli con la STESSA chiave.
+# Per vedere la classe di una finestra: hyprctl activewindow -j | grep class
+profiles:
+  terminale:   # kitty: copia/incolla con Shift, interrompi = Ctrl+C, schede con Ctrl+Shift
+    class: "kitty|alacritty|foot|wezterm|konsole|ghostty|terminal|xterm"
+    bindings:
+      "destra:indice | destra:elle":    {label: "copia (terminale)", keys: "ctrl+shift+c", hold_ms: 300, cooldown_ms: 1000}
+      "destra:indice+medio":            {label: "incolla (terminale)", keys: "ctrl+shift+v", hold_ms: 300, cooldown_ms: 1000}
+      "destra:thumbs_down":             {label: "interrompi (Ctrl+C)", keys: "ctrl+c", hold_ms: 400, cooldown_ms: 1000}
+      "sinistra:indice+medio":          {label: "annulla (Ctrl+C)", keys: "ctrl+c", hold_ms: 300, cooldown_ms: 1000}
+      "destra:swipe_right":             {label: "scheda succ. (terminale)", keys: "ctrl+shift+Right"}
+      "destra:swipe_left":              {label: "scheda prec. (terminale)", keys: "ctrl+shift+Left"}
+      "sinistra:open_palm & destra:indice | destra:elle": {label: "[finestre] chiudi scheda (terminale)", keys: "ctrl+shift+q", hold_ms: 500, cooldown_ms: 1000}
+      "sinistra:open_palm & destra:dita_3": {label: "[finestre] nuova scheda (terminale)", keys: "ctrl+shift+t", hold_ms: 300, cooldown_ms: 1000}
